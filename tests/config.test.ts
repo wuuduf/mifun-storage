@@ -15,7 +15,35 @@ describe("loadConfig", () => {
     expect(config.HOST).toBe("0.0.0.0");
     expect(config.MAX_UPLOAD_SIZE).toBe(50 * 1024 * 1024);
     expect(config.MAX_DOWNLOAD_SIZE).toBe(20 * 1024 * 1024);
+    expect(config.TELEGRAM_API_URL).toBe("https://api.telegram.org");
+    expect(config.TELEGRAM_LOCAL_FILES_ROOT).toBe("");
     expect(config.ADMIN_TOKEN).toBe("test-admin-token-with-at-least-32-characters");
+  });
+
+  it("解析自建 Telegram Bot API 配置", () => {
+    const config = loadConfig({
+      TELEGRAM_BOT_TOKEN: "token",
+      TELEGRAM_STORAGE_CHAT_ID: "-1001234567890",
+      TELEGRAM_API_URL: "http://telegram-bot-api:8081/",
+      TELEGRAM_LOCAL_FILES_ROOT: "/var/lib/telegram-bot-api",
+    });
+
+    expect(config.TELEGRAM_API_URL).toBe(
+      "http://telegram-bot-api:8081",
+    );
+    expect(config.TELEGRAM_LOCAL_FILES_ROOT).toBe(
+      "/var/lib/telegram-bot-api",
+    );
+  });
+
+  it("拒绝无效的 Telegram Bot API 地址", () => {
+    expect(() =>
+      loadConfig({
+        TELEGRAM_BOT_TOKEN: "token",
+        TELEGRAM_STORAGE_CHAT_ID: "-1001234567890",
+        TELEGRAM_API_URL: "telegram-bot-api:8081",
+      }),
+    ).toThrow("TELEGRAM_API_URL");
   });
 
   it("拒绝无效的 chat id", () => {

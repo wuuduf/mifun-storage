@@ -9,10 +9,15 @@ import { TelegramService } from "./modules/telegram/telegram.service.js";
 // 组合基础设施并启动 HTTP 服务。
 const config = loadConfig();
 const prisma = await createPrismaClient(config.DATABASE_URL);
-const bot = createTelegramBot(config.TELEGRAM_BOT_TOKEN);
+const bot = createTelegramBot(
+  config.TELEGRAM_BOT_TOKEN,
+  config.TELEGRAM_API_URL,
+);
 const telegram = new TelegramService(
   bot,
   config.TELEGRAM_STORAGE_CHAT_ID,
+  config.TELEGRAM_API_URL,
+  config.TELEGRAM_LOCAL_FILES_ROOT,
 );
 const repository = new PrismaFileRepository(prisma);
 const service = new FileService(

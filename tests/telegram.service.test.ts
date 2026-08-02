@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { Bot } from "grammy";
 import { describe, expect, it, vi } from "vitest";
@@ -31,4 +34,101 @@ describe("TelegramService", () => {
       disable_content_type_detection: true,
     });
   });
+
+  it("从配置的 Telegram Bot API 地址下载相对路径文件", async () => {
+    const getFile = vi.fn().mockResolvedValue({
+      file_path: "documents/file_1.bin",
+    });
+    const bot = {
+      token: "test-token",
+      api: { getFile },
+    } as unknown as Bot;
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response("telegram-data", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const service = new TelegramService(
+        bot,
+        "-100123",
+        "http://telegram-bot-api:8081",
+      );
+      const stream = await service.downloadFile("telegram-file");
+
+      expect(await readStream(stream)).toBe("telegram-data");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://telegram-bot-api:8081/file/bottest-token/documents/file_1.bin",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("本地模式直接读取 Telegram Bot API 共享目录中的文件", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mifun-telegram-"));
+    const documents = join(root, "bot", "documents");
+    const filePath = join(documents, "file_2.bin");
+    await mkdir(documents, { recursive: true });
+    await writeFile(filePath, "local-data");
+
+    try {
+      const bot = {
+        token: "test-token",
+        api: {
+          getFile: vi.fn().mockResolvedValue({ file_path: filePath }),
+        },
+      } as unknown as Bot;
+      const service = new TelegramService(
+        bot,
+        "-100123",
+        "http://telegram-bot-api:8081",
+        root,
+      );
+
+      expect(await readStream(await service.downloadFile("telegram-file")))
+        .toBe("local-data");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("拒绝读取 Telegram 本地共享目录之外的文件", async () => {
+    const root = await mkdtemp(join(tmpdir(), "mifun-telegram-root-"));
+    const outside = await mkdtemp(join(tmpdir(), "mifun-telegram-outside-"));
+    const filePath = join(outside, "file.bin");
+    await writeFile(filePath, "outside-data");
+
+    try {
+      const bot = {
+        token: "test-token",
+        api: {
+          getFile: vi.fn().mockResolvedValue({ file_path: filePath }),
+        },
+      } as unknown as Bot;
+      const service = new TelegramService(
+        bot,
+        "-100123",
+        "http://telegram-bot-api:8081",
+        root,
+      );
+
+      await expect(service.downloadFile("telegram-file")).rejects.toThrow(
+        "超出允许目录",
+      );
+    } finally {
+      await Promise.all([
+        rm(root, { recursive: true, force: true }),
+        rm(outside, { recursive: true, force: true }),
+      ]);
+    }
+  });
 });
+
+async function readStream(stream: Readable): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks).toString();
+}

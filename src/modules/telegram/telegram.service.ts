@@ -1,3 +1,6 @@
+import { createReadStream } from "node:fs";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import type { Bot } from "grammy";
 import type {
@@ -10,6 +13,8 @@ export class TelegramService implements TelegramStorage {
   constructor(
     private readonly bot: Bot,
     private readonly storageChatId: string,
+    private readonly apiRoot = "https://api.telegram.org",
+    private readonly localFilesRoot = "",
   ) {}
 
   async uploadFile(
@@ -69,7 +74,11 @@ export class TelegramService implements TelegramStorage {
       throw new Error("Telegram 未返回文件下载路径");
     }
 
-    const url = `https://api.telegram.org/file/bot${this.bot.token}/${file.file_path}`;
+    if (isAbsolute(file.file_path)) {
+      return this.openLocalFile(file.file_path);
+    }
+
+    const url = `${this.apiRoot}/file/bot${this.bot.token}/${file.file_path}`;
     const response = await fetch(url);
 
     if (!response.ok || !response.body) {
@@ -81,4 +90,29 @@ export class TelegramService implements TelegramStorage {
     );
   }
 
+  private async openLocalFile(filePath: string): Promise<Readable> {
+    if (!this.localFilesRoot) {
+      throw new Error(
+        "Telegram Bot API 返回了本地文件路径，但未配置 " +
+          "TELEGRAM_LOCAL_FILES_ROOT",
+      );
+    }
+
+    const configuredRoot = resolve(this.localFilesRoot);
+    const [rootPath, resolvedFilePath] = await Promise.all([
+      realpath(configuredRoot),
+      realpath(filePath),
+    ]);
+    const pathFromRoot = relative(rootPath, resolvedFilePath);
+
+    if (
+      pathFromRoot === ".." ||
+      pathFromRoot.startsWith(`..${sep}`) ||
+      isAbsolute(pathFromRoot)
+    ) {
+      throw new Error("Telegram 返回的本地文件路径超出允许目录");
+    }
+
+    return createReadStream(resolvedFilePath);
+  }
 }

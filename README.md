@@ -4,7 +4,7 @@
 **个人图床 / Markdown 图床**，用于长期保存并外链访问博客、笔记和论坛中的图片：
 
 - 在线 Demo：[https://p.kuraa.cc](https://p.kuraa.cc)  （仅提供测试预览，该 Demo 已转移到备用服务器，不为联通质量负责。）
-- Docker 镜像：[andyskaura/mifun-storage](https://hub.docker.com/r/andyskaura/mifun-storage)
+- Docker 镜像：[jelly714love/mifun-storage](https://hub.docker.com/r/jelly714love/mifun-storage)
 
 ![米饭云盘界面预览](https://raw.githubusercontent.com/AndySkaura/mifun-storage/main/assets/a6df08d1-83e9-4010-a5a6-4005c52e0a57.png)
 
@@ -31,11 +31,11 @@ MySQL 8.x。
 > **50 MiB**，下载上限为 **20 MiB**。这两个限制来自 Telegram Bot API，
 > 不是本项目自身的存储限制。`MAX_UPLOAD_SIZE=52428800` 和
 > `MAX_DOWNLOAD_SIZE=20971520` 默认与之保持一致；把环境变量设置得更大
-> 也无法绕过 Telegram 官方接口限制，只建议根据实际需要调小。如需突破
-> 上述大小限制，需要另外部署
-> [Telegram Bot API Server](https://github.com/tdlib/telegram-bot-api)
-> 并对本项目的 Telegram 接入方式进行相应适配；这会极大增加维护和硬件成本，
-> 也并非本项目的设计初衷。
+> 也无法绕过 Telegram 官方接口限制，只建议根据实际需要调小。项目也支持连接
+> 自建 [Telegram Bot API Server](https://github.com/tdlib/telegram-bot-api)；
+> 在 `--local` 模式下单文件上传上限可提高到约 2000 MB，下载时可直接读取
+> Bot API 的共享文件目录。自建模式需要额外的 API ID、API Hash、持久化磁盘
+> 和运维资源，配置方式见下文。
 
 ## 适用场景
 
@@ -87,7 +87,7 @@ npm run dev
 在 `.env` 中填写真实的 `TELEGRAM_BOT_TOKEN` 和
 `TELEGRAM_STORAGE_CHAT_ID`。默认服务地址为
 `http://localhost:3000`。未配置或留空 `DATABASE_URL` 时，数据库会自动
-创建在 `data/mifun-storage.db`，首次启动会自动建表并初始化默认数据。
+创建在 `data/tgfs.db`，首次启动会自动建表并初始化默认数据。
 
 生产环境：
 
@@ -104,10 +104,10 @@ npm run prisma:deploy
 
 ## Docker 部署
 
-Docker Hub 镜像地址：[andyskaura/mifun-storage](https://hub.docker.com/r/andyskaura/mifun-storage)
+Docker Hub 镜像地址：[jelly714love/mifun-storage](https://hub.docker.com/r/jelly714love/mifun-storage)
 
 ```text
-andyskaura/mifun-storage:latest
+jelly714love/mifun-storage:latest
 ```
 
 ### 方案一：使用 Docker Compose（推荐）
@@ -117,8 +117,8 @@ andyskaura/mifun-storage:latest
 ```bash
 mkdir mifun-storage
 cd mifun-storage
-curl -O https://raw.githubusercontent.com/AndySkaura/mifun-storage/main/docker-compose.yml
-curl -o .env https://raw.githubusercontent.com/AndySkaura/mifun-storage/main/.env.example
+curl -O https://raw.githubusercontent.com/wuuduf/mifun-storage/main/docker-compose.yml
+curl -o .env https://raw.githubusercontent.com/wuuduf/mifun-storage/main/.env.example
 ```
 
 编辑 `.env`，至少填写真实的 `TELEGRAM_BOT_TOKEN` 和
@@ -131,16 +131,16 @@ curl -o .env https://raw.githubusercontent.com/AndySkaura/mifun-storage/main/.en
 docker compose up -d
 ```
 
-Compose 会自动拉取 `andyskaura/mifun-storage:latest`，通过 `.env` 注入
-配置，将 SQLite 数据库持久化到 `mifun-storage_data` 命名卷，发布 `3000` 端口，
+Compose 会自动拉取 `jelly714love/mifun-storage:latest`，通过 `.env` 注入
+配置，将 SQLite 数据库持久化到 `tgfs_data` 命名卷，发布 `3000` 端口，
 并在 Docker 或主机重启后恢复服务。
 
 查看运行状态和日志：
 
 ```bash
 docker compose ps
-docker compose logs --tail=100 mifun-storage
-docker compose logs -f mifun-storage
+docker compose logs --tail=100 tgfs
+docker compose logs -f tgfs
 ```
 
 默认访问地址为 `http://localhost:3000`。停止或重新启动服务：
@@ -158,12 +158,62 @@ docker compose pull
 docker compose up -d
 ```
 
-更新会重建应用容器，但不会删除 `mifun-storage_data` 中的 SQLite 数据。确认新版
+更新会重建应用容器，但不会删除 `tgfs_data` 中的 SQLite 数据。确认新版
 运行正常后，可以清理不再使用的旧镜像：
 
 ```bash
 docker image prune -f
 ```
+
+#### 使用本地 Telegram Bot API（大文件模式）
+
+仓库提供可选的 `local-telegram-api` Compose profile，使用预构建的
+`aiogram/telegram-bot-api` 镜像，不需要在部署机器上编译镜像。启用前先到
+[my.telegram.org/apps](https://my.telegram.org/apps) 创建应用并获取 API ID 和
+API Hash，再在 `.env` 中增加或取消注释以下配置：
+
+```env
+TELEGRAM_API_ID=12345678
+TELEGRAM_API_HASH=replace-with-real-api-hash
+TELEGRAM_API_URL=http://telegram-bot-api:8081
+TELEGRAM_LOCAL_FILES_ROOT=/var/lib/telegram-bot-api
+
+# 本地模式最大约 2000 MB，单位为字节；也可以按需设置得更小。
+MAX_UPLOAD_SIZE=2000000000
+MAX_DOWNLOAD_SIZE=2000000000
+```
+
+如果 Bot 此前使用过官方 Bot API，切换前按 Telegram 官方迁移流程调用一次
+`logOut`：
+
+```bash
+curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/logOut"
+```
+
+然后启动应用和本地 Bot API：
+
+```bash
+docker compose --profile local-telegram-api pull
+docker compose --profile local-telegram-api up -d
+```
+
+应用通过 Docker 内网访问 `http://telegram-bot-api:8081`，Bot API 的工作目录
+同时以只读方式挂载到应用容器。`getFile` 在 `--local` 模式下返回绝对路径时，
+应用会验证文件位于 `TELEGRAM_LOCAL_FILES_ROOT` 内并直接以 Stream 读取。Compose
+还会把应用加入 Bot API 文件使用的 `101` 附加组，以便读取共享卷中的文件。
+不要把 Bot API 的 `8081` 端口发布到公网。
+
+查看服务状态和日志：
+
+```bash
+docker compose --profile local-telegram-api ps
+docker compose logs --tail=100 telegram-bot-api tgfs
+```
+
+本地 Bot API 会在 `tgfs_telegram_bot_api_data` 卷中保存运行状态和文件缓存；
+下载大文件时必须为该卷预留足够磁盘空间。切换回官方 API 时，先按 Telegram
+官方流程关闭或注销本地 Bot API，再从 `.env` 删除 `TELEGRAM_API_URL` 和
+`TELEGRAM_LOCAL_FILES_ROOT`，最后重新创建应用容器。
 
 如需每小时自动检查并更新镜像，启用可选的 Watchtower profile：
 
@@ -180,20 +230,21 @@ Watchtower 需要挂载 Docker Socket，拥有较高的宿主机 Docker 管理�
 docker compose down
 ```
 
-不要运行 `docker compose down -v`，其中 `-v` 会删除 `mifun-storage_data` 数据卷。
+不要运行 `docker compose down -v`，其中 `-v` 会删除 `tgfs_data` 和本地
+Telegram Bot API 数据卷。
 
 ### 方案二：直接使用 Docker 镜像
 
 不使用 Compose 时，先准备 `.env`：
 
 ```bash
-curl -o .env https://raw.githubusercontent.com/AndySkaura/mifun-storage/main/.env.example
+curl -o .env https://raw.githubusercontent.com/wuuduf/mifun-storage/main/.env.example
 ```
 
 填写 Telegram 配置后，直接拉取并运行 Docker Hub 镜像：
 
 ```bash
-docker pull andyskaura/mifun-storage:latest
+docker pull jelly714love/mifun-storage:latest
 docker run -d \
   --name mifun-storage \
   --restart unless-stopped \
@@ -201,13 +252,13 @@ docker run -d \
   -e HOST=0.0.0.0 \
   -v mifun_storage_data:/app/data \
   -p 3000:3000 \
-  andyskaura/mifun-storage:latest
+  jelly714love/mifun-storage:latest
 ```
 
 直接使用镜像时，后续更新需要拉取新镜像并重建容器：
 
 ```bash
-docker pull andyskaura/mifun-storage:latest
+docker pull jelly714love/mifun-storage:latest
 docker stop mifun-storage
 docker rm mifun-storage
 docker run -d \
@@ -217,14 +268,14 @@ docker run -d \
   -e HOST=0.0.0.0 \
   -v mifun_storage_data:/app/data \
   -p 3000:3000 \
-  andyskaura/mifun-storage:latest
+  jelly714love/mifun-storage:latest
 ```
 
 `docker restart mifun-storage` 不会更新镜像，仅执行 `docker pull` 也不会替换正在运行
-的容器。上述重建过程不会删除 `mifun-storage_data` 命名卷。
+的容器。上述重建过程不会删除 `mifun_storage_data` 命名卷。
 
 SQLite 仅适合运行一个应用实例；不要让多个容器共享同一个 SQLite 文件。
-`mifun-storage_data` 卷需要纳入备份。
+`mifun_storage_data` 卷需要纳入备份。
 
 ### 使用外部 MySQL
 
@@ -256,7 +307,7 @@ docker run -d \
   --env-file .env \
   -e HOST=0.0.0.0 \
   -p 3000:3000 \
-  andyskaura/mifun-storage:latest
+  jelly714love/mifun-storage:latest
 ```
 
 容器中的 `HOST` 默认为 `0.0.0.0`，`PORT` 默认为 `3000`。如果外部

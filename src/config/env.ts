@@ -17,6 +17,18 @@ const envSchema = z.object({
     .transform((value) => value || defaultSqliteUrl),
   TELEGRAM_BOT_TOKEN: z.string().min(1),
   TELEGRAM_STORAGE_CHAT_ID: z.string().regex(/^-?\d+$/),
+  TELEGRAM_API_URL: z
+    .url()
+    .refine(
+      (value) => ["http:", "https:"].includes(new URL(value).protocol),
+      { message: "必须使用 http:// 或 https://" },
+    )
+    .default("https://api.telegram.org")
+    .transform((value) => value.replace(/\/+$/, "")),
+  TELEGRAM_LOCAL_FILES_ROOT: z
+    .string()
+    .trim()
+    .default(""),
   ADMIN_TOKEN: z.string().trim().default(""),
   MAX_UPLOAD_SIZE: z.coerce
     .number()
