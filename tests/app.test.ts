@@ -765,6 +765,37 @@ describe("HTTP 应用", () => {
     }
   });
 
+  it("为媒体预览返回 206 单段字节范围", async () => {
+    vi.mocked(fileService.downloadFileByContentToken).mockResolvedValueOnce({
+      stream: Readable.from(["2345"]),
+      filename: "movie.mp4",
+      mimeType: "video/mp4",
+      size: 10n,
+      range: { start: 2n, end: 5n, total: 10n },
+    } as never);
+    app = await buildApp({
+      fileService,
+      maxUploadSize: 1024,
+      adminToken,
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/files/content/${contentToken}/preview`,
+      headers: { range: "bytes=2-5" },
+    });
+
+    expect(response.statusCode).toBe(206);
+    expect(response.body).toBe("2345");
+    expect(response.headers["accept-ranges"]).toBe("bytes");
+    expect(response.headers["content-length"]).toBe("4");
+    expect(response.headers["content-range"]).toBe("bytes 2-5/10");
+    expect(fileService.downloadFileByContentToken).toHaveBeenLastCalledWith(
+      contentToken,
+      "bytes=2-5",
+    );
+  });
+
   it("拒绝预览不受支持的文件", async () => {
     vi.mocked(fileService.downloadFileByContentToken).mockResolvedValueOnce({
       stream: Readable.from(["archive-content"]),

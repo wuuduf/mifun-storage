@@ -34,6 +34,13 @@ export interface DownloadResult {
   filename: string;
   mimeType: string;
   size: bigint;
+  range?: DownloadRange | null;
+}
+
+export interface DownloadRange {
+  start: bigint;
+  end: bigint;
+  total: bigint;
 }
 
 export type PrivateContentMode = "preview" | "download" | "thumbnail";
@@ -339,19 +346,23 @@ export class FileService {
     return toFileDto(file);
   }
 
-  async downloadFile(id: bigint): Promise<DownloadResult> {
+  async downloadFile(
+    id: bigint,
+    rangeHeader?: string,
+  ): Promise<DownloadResult> {
     const file = await this.repository.findStoredById(id);
     if (!file) {
       throw new AppError(404, "FILE_NOT_FOUND", "文件不存在");
     }
-    return this.createFileDownloadResult(file);
+    return this.createFileDownloadResult(file, rangeHeader);
   }
 
   async downloadFileByContentToken(
     contentToken: string,
+    rangeHeader?: string,
   ): Promise<DownloadResult> {
     const file = await this.requireStoredFileByContentToken(contentToken);
-    return this.createFileDownloadResult(file);
+    return this.createFileDownloadResult(file, rangeHeader);
   }
 
   async downloadThumbnail(id: bigint): Promise<DownloadResult> {
@@ -416,6 +427,7 @@ export class FileService {
   async downloadPrivateContent(
     token: string,
     mode: PrivateContentMode,
+    rangeHeader?: string,
   ): Promise<DownloadResult> {
     if (!/^[A-Za-z0-9_-]{22,64}$/.test(token)) {
       throw new AppError(404, "PRIVATE_CONTENT_NOT_FOUND", "链接不存在");
@@ -427,7 +439,7 @@ export class FileService {
     }
     return mode === "thumbnail"
       ? this.createThumbnailDownloadResult(file)
-      : this.createFileDownloadResult(file);
+      : this.createFileDownloadResult(file, rangeHeader);
   }
 
   async copyFile(
@@ -531,6 +543,7 @@ export class FileService {
 
   private async createFileDownloadResult(
     file: Awaited<ReturnType<FileRepository["findStoredById"]>> & {},
+    rangeHeader?: string,
   ): Promise<DownloadResult> {
     if (file.type !== "file" || !file.telegram) {
       throw new AppError(400, "NOT_A_FILE", "指定资源不是文件");
@@ -543,13 +556,19 @@ export class FileService {
         `文件超过下载大小限制（${formatFileSize(this.maxDownloadSize)}）`,
       );
     }
+    const range = parseDownloadRange(rangeHeader, file.size);
+    const stream = range
+      ? await this.telegram.downloadFile(
+          file.telegram.telegramFileId,
+          { start: Number(range.start), end: Number(range.end) },
+        )
+      : await this.telegram.downloadFile(file.telegram.telegramFileId);
     return {
-      stream: await this.telegram.downloadFile(
-        file.telegram.telegramFileId,
-      ),
+      stream,
       filename: file.name,
       mimeType: file.mimeType ?? "application/octet-stream",
       size: file.size,
+      range,
     };
   }
 
@@ -573,6 +592,7 @@ export class FileService {
       filename: `${file.name}.thumbnail.jpg`,
       mimeType: "image/jpeg",
       size: file.telegram.thumbnailFileSize ?? 0n,
+      range: null,
     };
   }
 
@@ -794,6 +814,56 @@ function normalizeName(value: string): string {
   }
 
   return name;
+}
+
+function parseDownloadRange(
+  header: string | undefined,
+  total: bigint,
+): DownloadRange | null {
+  if (!header) return null;
+  const match = header.trim().match(/^bytes=(\d*)-(\d*)$/i);
+  if (!match || (!match[1] && !match[2]) || total <= 0n) {
+    throw new AppError(
+      416,
+      "RANGE_NOT_SATISFIABLE",
+      "请求的文件字节范围无效",
+    );
+  }
+
+  let start: bigint;
+  let end: bigint;
+  if (!match[1]) {
+    const suffixLength = BigInt(match[2]!);
+    if (suffixLength <= 0n) {
+      throw new AppError(
+        416,
+        "RANGE_NOT_SATISFIABLE",
+        "请求的文件字节范围无效",
+      );
+    }
+    start = suffixLength >= total ? 0n : total - suffixLength;
+    end = total - 1n;
+  } else {
+    start = BigInt(match[1]);
+    end = match[2] ? BigInt(match[2]) : total - 1n;
+    if (start >= total || end < start) {
+      throw new AppError(
+        416,
+        "RANGE_NOT_SATISFIABLE",
+        "请求的文件字节范围超出文件大小",
+      );
+    }
+    if (end >= total) end = total - 1n;
+  }
+
+  if (end > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new AppError(
+      416,
+      "RANGE_NOT_SATISFIABLE",
+      "文件过大，无法进行分段读取",
+    );
+  }
+  return { start, end, total };
 }
 
 function createContentToken(): string {

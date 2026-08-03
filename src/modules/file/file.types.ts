@@ -83,6 +83,11 @@ export interface TelegramUploadResult {
   thumbnail?: TelegramThumbnail | null;
 }
 
+export interface TelegramDownloadRange {
+  start: number;
+  end: number;
+}
+
 export interface TelegramStorage {
   uploadFile(
     stream: Readable,
@@ -90,7 +95,10 @@ export interface TelegramStorage {
     mimeType?: string,
     thumbnail?: Buffer,
   ): Promise<TelegramUploadResult>;
-  downloadFile(fileId: string): Promise<Readable>;
+  downloadFile(
+    fileId: string,
+    range?: TelegramDownloadRange,
+  ): Promise<Readable>;
 }
 
 export interface FileRepository {

@@ -1259,7 +1259,7 @@
           <div class="mb-5 text-6xl">🎵</div>
           <audio id="file-preview-audio" controls preload="metadata" class="w-full"></audio>
         </div>
-        <iframe id="file-preview-document" title="文档预览" sandbox="allow-same-origin"
+        <iframe id="file-preview-document" title="文档预览" scrolling="yes"
           class="hidden h-full w-full rounded-lg border-0 bg-white shadow-2xl"></iframe>
         <pre id="file-preview-text"
           class="hidden h-full w-full overflow-auto whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-slate-950/80 p-5 text-left font-mono text-xs leading-relaxed text-slate-200 select-text"></pre>
@@ -2574,7 +2574,7 @@
         'hpp', 'cs', 'sh', 'bash', 'zsh', 'fish'
       ].includes(extension)) return 'code';
       if ([
-        'txt', 'md', 'markdown', 'log'
+        'txt', 'md', 'markdown', 'log', 'lrc'
       ].includes(extension) || mimeType.startsWith('text/')) return 'text';
       if ([
         'db', 'sqlite', 'sqlite3', 'sql', 'parquet', 'avro'

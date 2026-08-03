@@ -533,6 +533,9 @@ curl -OJ http://localhost:3000/api/files/content/<contentToken>/download
 ```
 
 服务从 Telegram 获取文件流并直接转发给 HTTP 客户端，不落盘。
+下载和预览接口支持单段 HTTP `Range` 请求，并返回 `206 Partial Content`。
+使用本地 Telegram Bot API 共享目录时，应用会直接读取所需文件区间，避免为
+音视频播放、拖动进度或读取 MP4 尾部元数据而传输整个文件。
 使用 Telegram 官方 Bot API 时，下载文件上限为 **20 MiB**。应用默认通过
 `MAX_DOWNLOAD_SIZE=20971520` 在请求 Telegram 前拒绝超限文件，并返回
 `DOWNLOAD_FILE_TOO_LARGE`，避免上游错误表现为 HTTP 500。调大
@@ -555,6 +558,10 @@ curl http://localhost:3000/api/files/content/<contentToken>/preview
 HTML、XML 等文本格式会强制按 `text/plain` 返回，避免上传内容在本站域名下执行。
 DOC/DOCX、XLS/XLSX 和 PPT/PPTX 等 Office 格式不属于浏览器原生格式，目前仍需
 下载后使用本地软件查看。
+
+媒体容器能够打开不代表其中的编码一定受浏览器支持。网页播放建议使用
+MP4（H.264/AVC + AAC）、WebM，音频建议使用 MP3、AAC、FLAC 或 Opus；
+HEVC/H.265、AV1、DTS、部分 10-bit 编码的支持情况取决于操作系统和浏览器。
 
 管理员批量获取隐藏文件的永久私有链接：
 

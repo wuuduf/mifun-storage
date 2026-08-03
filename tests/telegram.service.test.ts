@@ -88,8 +88,45 @@ describe("TelegramService", () => {
 
       expect(await readStream(await service.downloadFile("telegram-file")))
         .toBe("local-data");
+      expect(await readStream(
+        await service.downloadFile("telegram-file", { start: 2, end: 5 }),
+      )).toBe("cal-");
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("向 Telegram 文件接口转发 Range 并兼容忽略 Range 的服务", async () => {
+    const getFile = vi.fn().mockResolvedValue({
+      file_path: "documents/file_3.bin",
+    });
+    const bot = {
+      token: "test-token",
+      api: { getFile },
+    } as unknown as Bot;
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response("0123456789", { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const service = new TelegramService(
+        bot,
+        "-100123",
+        "http://telegram-bot-api:8081",
+      );
+      const stream = await service.downloadFile(
+        "telegram-file",
+        { start: 3, end: 6 },
+      );
+
+      expect(await readStream(stream)).toBe("3456");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://telegram-bot-api:8081/file/bottest-token/documents/file_3.bin",
+        { headers: { range: "bytes=3-6" } },
+      );
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

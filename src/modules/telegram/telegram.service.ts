@@ -4,6 +4,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import type { Bot } from "grammy";
 import type {
+  TelegramDownloadRange,
   TelegramStorage,
   TelegramUploadResult,
 } from "../file/file.types.js";
@@ -67,7 +68,10 @@ export class TelegramService implements TelegramStorage {
     };
   }
 
-  async downloadFile(fileId: string): Promise<Readable> {
+  async downloadFile(
+    fileId: string,
+    range?: TelegramDownloadRange,
+  ): Promise<Readable> {
     const file = await this.bot.api.getFile(fileId);
 
     if (!file.file_path) {
@@ -75,22 +79,35 @@ export class TelegramService implements TelegramStorage {
     }
 
     if (isAbsolute(file.file_path)) {
-      return this.openLocalFile(file.file_path);
+      return this.openLocalFile(file.file_path, range);
     }
 
     const url = `${this.apiRoot}/file/bot${this.bot.token}/${file.file_path}`;
-    const response = await fetch(url);
+    const response = range
+      ? await fetch(url, {
+          headers: { range: `bytes=${range.start}-${range.end}` },
+        })
+      : await fetch(url);
 
     if (!response.ok || !response.body) {
       throw new Error(`Telegram 文件下载失败（HTTP ${response.status}）`);
     }
 
-    return Readable.fromWeb(
+    const stream = Readable.fromWeb(
       response.body as import("node:stream/web").ReadableStream,
     );
+    if (!range || response.status === 206) return stream;
+
+    // 部分 Telegram 兼容服务会忽略 Range 并返回 200。仍然裁剪为客户端
+    // 请求的区间，保证 Content-Range 与响应体一致；本地 Bot API 模式不会
+    // 走到这个较慢的回退路径。
+    return sliceReadable(stream, range.start, range.end);
   }
 
-  private async openLocalFile(filePath: string): Promise<Readable> {
+  private async openLocalFile(
+    filePath: string,
+    range?: TelegramDownloadRange,
+  ): Promise<Readable> {
     if (!this.localFilesRoot) {
       throw new Error(
         "Telegram Bot API 返回了本地文件路径，但未配置 " +
@@ -113,6 +130,41 @@ export class TelegramService implements TelegramStorage {
       throw new Error("Telegram 返回的本地文件路径超出允许目录");
     }
 
-    return createReadStream(resolvedFilePath);
+    return createReadStream(
+      resolvedFilePath,
+      range ? { start: range.start, end: range.end } : undefined,
+    );
   }
+}
+
+function sliceReadable(
+  source: Readable,
+  start: number,
+  end: number,
+): Readable {
+  return Readable.from((async function* () {
+    let skipped = 0;
+    let remaining = end - start + 1;
+    try {
+      for await (const value of source) {
+        let chunk = Buffer.isBuffer(value) ? value : Buffer.from(value);
+        if (skipped < start) {
+          const skip = Math.min(start - skipped, chunk.length);
+          skipped += skip;
+          chunk = chunk.subarray(skip);
+        }
+        if (!chunk.length) continue;
+
+        const length = Math.min(remaining, chunk.length);
+        yield chunk.subarray(0, length);
+        remaining -= length;
+        if (remaining === 0) return;
+      }
+      if (remaining > 0) {
+        throw new Error("Telegram 返回的文件长度小于请求区间");
+      }
+    } finally {
+      source.destroy();
+    }
+  })());
 }

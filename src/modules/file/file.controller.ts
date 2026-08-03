@@ -5,6 +5,7 @@ import type {
 import { AppError } from "../../utils/app-error.js";
 import { parseId } from "../../utils/bigint.js";
 import type {
+  DownloadResult,
   FileService,
   PrivateContentMode,
 } from "./file.service.js";
@@ -416,16 +417,17 @@ export class FileController {
   ): Promise<void> => {
     const result = await this.service.downloadFileByContentToken(
       request.params.token,
+      request.headers.range,
     );
 
     reply
       .header("content-type", safeMimeType(result.mimeType))
-      .header("content-length", result.size.toString())
       .header("cache-control", "public, max-age=31536000, immutable")
       .header(
         "content-disposition",
         createContentDisposition(result.filename),
       );
+    applyRangeHeaders(reply, result);
     await reply.send(result.stream);
   };
 
@@ -435,6 +437,7 @@ export class FileController {
   ): Promise<void> => {
     const result = await this.service.downloadFileByContentToken(
       request.params.token,
+      request.headers.range,
     );
     const mimeType = previewFileMimeType(
       result.mimeType,
@@ -452,13 +455,13 @@ export class FileController {
 
     reply
       .header("content-type", mimeType)
-      .header("content-length", result.size.toString())
       .header(
         "content-disposition",
         createContentDisposition(result.filename, "inline"),
       )
       .header("cache-control", "public, max-age=31536000, immutable")
       .header("x-content-type-options", "nosniff");
+    applyRangeHeaders(reply, result);
     await reply.send(result.stream);
   };
 
@@ -535,6 +538,7 @@ export class FileController {
     const result = await this.service.downloadPrivateContent(
       request.params.token,
       mode,
+      request.headers.range,
     );
     let mimeType = safeMimeType(result.mimeType);
     if (mode === "thumbnail") {
@@ -571,7 +575,9 @@ export class FileController {
       .header("cloudflare-cdn-cache-control", "no-store")
       .header("vary", "Authorization")
       .header("x-content-type-options", "nosniff");
-    if (result.size > 0n) {
+    if (mode !== "thumbnail") {
+      applyRangeHeaders(reply, result);
+    } else if (result.size > 0n) {
       reply.header("content-length", result.size.toString());
     }
     await reply.send(result.stream);
@@ -811,6 +817,26 @@ function createContentDisposition(
   return `${disposition}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
+function applyRangeHeaders(
+  reply: FastifyReply,
+  result: DownloadResult,
+): void {
+  reply.header("accept-ranges", "bytes");
+  if (!result.range) {
+    reply.header("content-length", result.size.toString());
+    return;
+  }
+
+  const length = result.range.end - result.range.start + 1n;
+  reply
+    .code(206)
+    .header("content-length", length.toString())
+    .header(
+      "content-range",
+      `bytes ${result.range.start}-${result.range.end}/${result.range.total}`,
+    );
+}
+
 function safeMimeType(mimeType: string): string {
   return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(mimeType)
     ? mimeType
@@ -863,7 +889,7 @@ function previewFileMimeType(
   }
 
   const textExtensions = new Set([
-    "txt", "md", "markdown", "log", "csv", "tsv", "sql",
+    "txt", "md", "markdown", "log", "lrc", "csv", "tsv", "sql",
     "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "svelte",
     "html", "htm", "css", "scss", "sass", "less", "rs", "go",
     "py", "rb", "php", "java", "kt", "swift", "c", "h", "cpp",

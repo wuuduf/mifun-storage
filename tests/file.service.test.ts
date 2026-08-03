@@ -552,6 +552,40 @@ describe("FileService", () => {
     expect(telegram.downloadFile).not.toHaveBeenCalled();
   });
 
+  it("解析单段 HTTP Range 并只读取请求的文件区间", async () => {
+    const repository = new MemoryRepository();
+    const telegram = new FakeTelegram();
+    repository.files.set(1n, {
+      ...record({
+        id: 1n,
+        name: "media.mp4",
+        type: "file",
+        size: 10n,
+        mimeType: "video/mp4",
+      }),
+      telegram: {
+        telegramChatId: -100123n,
+        telegramMessageId: 99n,
+        telegramFileId: "media-telegram-file",
+        telegramFileUniqueId: "media-unique-file",
+        fileSize: 10n,
+      },
+    });
+    const service = new FileService(repository, telegram, 100);
+
+    await expect(service.downloadFile(1n, "bytes=2-5")).resolves.toMatchObject({
+      range: { start: 2n, end: 5n, total: 10n },
+    });
+    expect(telegram.downloadFile).toHaveBeenCalledWith(
+      "media-telegram-file",
+      { start: 2, end: 5 },
+    );
+    await expect(service.downloadFile(1n, "bytes=20-")).rejects.toMatchObject({
+      statusCode: 416,
+      code: "RANGE_NOT_SATISFIABLE",
+    });
+  });
+
   it("为隐藏文件返回永久私有链接并允许内容读取", async () => {
     const repository = new MemoryRepository();
     const telegram = new FakeTelegram();
