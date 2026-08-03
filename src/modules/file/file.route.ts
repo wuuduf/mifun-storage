@@ -19,7 +19,7 @@ export function createFileRoutes(
     app.post("/:id/copy", controller.copyFile);
     app.get("/private-content/:token", controller.privateContent);
     app.get("/content/:token/thumbnail", controller.thumbnailImage);
-    app.get("/content/:token/preview", controller.previewImage);
+    app.get("/content/:token/preview", controller.previewFile);
     app.get("/content/:token/download", controller.downloadFile);
     app.delete("/:id", controller.deleteFile);
   };

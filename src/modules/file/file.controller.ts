@@ -429,14 +429,14 @@ export class FileController {
     await reply.send(result.stream);
   };
 
-  previewImage = async (
+  previewFile = async (
     request: FastifyRequest<{ Params: ContentTokenParams }>,
     reply: FastifyReply,
   ): Promise<void> => {
     const result = await this.service.downloadFileByContentToken(
       request.params.token,
     );
-    const mimeType = previewImageMimeType(
+    const mimeType = previewFileMimeType(
       result.mimeType,
       result.filename,
     );
@@ -446,7 +446,7 @@ export class FileController {
       throw new AppError(
         415,
         "FILE_NOT_PREVIEWABLE",
-        "该文件不是支持预览的图片",
+        "该文件格式暂不支持在线预览",
       );
     }
 
@@ -540,7 +540,7 @@ export class FileController {
     if (mode === "thumbnail") {
       mimeType = "image/jpeg";
     } else if (mode === "preview") {
-      const previewMimeType = previewImageMimeType(
+      const previewMimeType = previewFileMimeType(
         result.mimeType,
         result.filename,
       );
@@ -549,7 +549,7 @@ export class FileController {
         throw new AppError(
           415,
           "FILE_NOT_PREVIEWABLE",
-          "该文件不是支持预览的图片",
+          "该文件格式暂不支持在线预览",
         );
       }
       mimeType = previewMimeType;
@@ -817,15 +817,19 @@ function safeMimeType(mimeType: string): string {
     : "application/octet-stream";
 }
 
-function previewImageMimeType(
+function previewFileMimeType(
   mimeType: string,
   filename: string,
 ): string | null {
   const safe = safeMimeType(mimeType);
-  if (safe.startsWith("image/")) return safe;
-
   const extension = filename.split(".").pop()?.toLowerCase();
-  const fallbackTypes: Record<string, string> = {
+
+  if (safe.startsWith("image/")) return safe;
+  if (safe.startsWith("audio/")) return safe;
+  if (safe.startsWith("video/")) return safe;
+  if (safe === "application/pdf") return safe;
+
+  const mediaFallbackTypes: Record<string, string> = {
     jpg: "image/jpeg",
     jpeg: "image/jpeg",
     png: "image/png",
@@ -834,6 +838,43 @@ function previewImageMimeType(
     svg: "image/svg+xml",
     avif: "image/avif",
     bmp: "image/bmp",
+    tif: "image/tiff",
+    tiff: "image/tiff",
+    mp3: "audio/mpeg",
+    wav: "audio/wav",
+    flac: "audio/flac",
+    m4a: "audio/mp4",
+    aac: "audio/aac",
+    ogg: "audio/ogg",
+    oga: "audio/ogg",
+    opus: "audio/ogg",
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    mov: "video/quicktime",
+    webm: "video/webm",
+    ogv: "video/ogg",
+    mpg: "video/mpeg",
+    mpeg: "video/mpeg",
+    "3gp": "video/3gpp",
+    pdf: "application/pdf",
   };
-  return extension ? fallbackTypes[extension] ?? null : null;
+  if (extension && mediaFallbackTypes[extension]) {
+    return mediaFallbackTypes[extension];
+  }
+
+  const textExtensions = new Set([
+    "txt", "md", "markdown", "log", "csv", "tsv", "sql",
+    "js", "mjs", "cjs", "ts", "tsx", "jsx", "vue", "svelte",
+    "html", "htm", "css", "scss", "sass", "less", "rs", "go",
+    "py", "rb", "php", "java", "kt", "swift", "c", "h", "cpp",
+    "hpp", "cs", "sh", "bash", "zsh", "fish", "json", "json5",
+    "xml", "yaml", "yml", "toml", "ini", "conf", "config", "env",
+    "properties", "lock",
+  ]);
+  if (safe.startsWith("text/") || extension && textExtensions.has(extension)) {
+    // 即使上传的是 HTML/XML，也以纯文本提供，避免同源在线预览造成脚本执行。
+    return "text/plain; charset=utf-8";
+  }
+
+  return null;
 }

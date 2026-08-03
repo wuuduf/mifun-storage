@@ -190,7 +190,7 @@ describe("HTTP 应用", () => {
       "tgfs-skip-hidden-public-link-warning",
     );
     expect(response.body).toContain(
-      "publicContentUrl(file, isImage ? 'preview' : 'download')",
+      "publicContentUrl(file, canPreview ? 'preview' : 'download')",
     );
     expect(response.body).toContain("/private-content/");
     expect(response.body).toContain("上传任务");
@@ -216,6 +216,12 @@ describe("HTTP 应用", () => {
     expect(response.body).toContain("mobile-row-action");
     expect(response.body).toContain("hideContextMenuOnViewportChange");
     expect(response.body).toContain('id="image-preview-dialog"');
+    expect(response.body).toContain('id="file-preview-dialog"');
+    expect(response.body).toContain('id="file-preview-video"');
+    expect(response.body).toContain('id="file-preview-audio"');
+    expect(response.body).toContain('id="file-preview-document"');
+    expect(response.body).toContain('id="file-preview-text"');
+    expect(response.body).toContain("function filePreviewKind(file)");
     expect(response.body).toContain('id="image-preview-toolbar"');
     expect(response.body).toContain('id="btn-image-preview-previous"');
     expect(response.body).toContain('id="btn-image-preview-next"');
@@ -708,7 +714,64 @@ describe("HTTP 应用", () => {
     ).toHaveBeenCalledWith(contentToken);
   });
 
-  it("拒绝预览非图片文件", async () => {
+  it("以纯文本安全地提供代码和文档预览", async () => {
+    vi.mocked(fileService.downloadFileByContentToken).mockResolvedValueOnce({
+      stream: Readable.from(["<script>alert(1)</script>"]),
+      filename: "示例.html",
+      mimeType: "text/html",
+      size: 25n,
+    });
+    app = await buildApp({
+      fileService,
+      maxUploadSize: 1024,
+      adminToken,
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/files/content/${contentToken}/preview`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/plain");
+    expect(response.headers["content-disposition"]).toMatch(/^inline;/);
+    expect(response.body).toBe("<script>alert(1)</script>");
+  });
+
+  it("以内联响应提供音频、视频和 PDF 预览", async () => {
+    app = await buildApp({
+      fileService,
+      maxUploadSize: 1024,
+      adminToken,
+    });
+
+    for (const fixture of [
+      { filename: "song.mp3", mimeType: "audio/mpeg" },
+      { filename: "movie.mp4", mimeType: "video/mp4" },
+      { filename: "document.pdf", mimeType: "application/pdf" },
+    ]) {
+      vi.mocked(fileService.downloadFileByContentToken).mockResolvedValueOnce({
+        stream: Readable.from(["preview-content"]),
+        ...fixture,
+        size: 15n,
+      });
+      const response = await app.inject({
+        method: "GET",
+        url: `/api/files/content/${contentToken}/preview`,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-type"]).toContain(fixture.mimeType);
+      expect(response.headers["content-disposition"]).toMatch(/^inline;/);
+    }
+  });
+
+  it("拒绝预览不受支持的文件", async () => {
+    vi.mocked(fileService.downloadFileByContentToken).mockResolvedValueOnce({
+      stream: Readable.from(["archive-content"]),
+      filename: "archive.zip",
+      mimeType: "application/zip",
+      size: 15n,
+    });
     app = await buildApp({
       fileService,
       maxUploadSize: 1024,

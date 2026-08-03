@@ -545,6 +545,17 @@ curl -o thumbnail.jpg \
   http://localhost:3000/api/files/content/<contentToken>/thumbnail
 ```
 
+浏览器可直接预览的图片、音频、视频、PDF、纯文本、Markdown、代码和配置文件，
+可通过统一的内联预览接口读取：
+
+```bash
+curl http://localhost:3000/api/files/content/<contentToken>/preview
+```
+
+HTML、XML 等文本格式会强制按 `text/plain` 返回，避免上传内容在本站域名下执行。
+DOC/DOCX、XLS/XLSX 和 PPT/PPTX 等 Office 格式不属于浏览器原生格式，目前仍需
+下载后使用本地软件查看。
+
 管理员批量获取隐藏文件的永久私有链接：
 
 ```http
@@ -614,8 +625,10 @@ curl http://localhost:3000/api/files/by-tag/red
 
 访问服务根路径 `/` 即可使用 Finder 风格文件管理器。支持：
 
-- 双击打开文件夹或下载文件；
+- 双击打开文件夹；不支持在线预览的文件会直接下载；
 - 双击图片可在站内全屏预览，并可从预览窗口下载原图；
+- 双击音频、视频、PDF、文本、Markdown、代码、配置、CSV/TSV 和 SQL 文件，
+  可在站内播放器或文档窗口中预览，并可随时下载原文件；
 - 上传图片时由浏览器生成缩略图并随原文件保存到 Telegram，网格和列表视图
   会懒加载缩略图，加载失败时自动回退到文件图标；
 - 匿名用户只能浏览、搜索、预览和下载；管理员登录后才能执行所有写操作；

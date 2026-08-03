@@ -44,6 +44,7 @@
     #admin-dialog > div,
     #public-link-dialog > div,
     #image-preview-dialog > div,
+    #file-preview-dialog > div,
     #storage-dialog > div,
     input,
     select {
@@ -436,7 +437,8 @@
         font-size: 1rem;
       }
 
-      #image-preview-dialog {
+      #image-preview-dialog,
+      #file-preview-dialog {
         height: 100dvh;
         align-items: stretch;
         padding-top: max(0.75rem, env(safe-area-inset-top));
@@ -445,19 +447,22 @@
         padding-left: max(0.75rem, env(safe-area-inset-left));
       }
 
-      #image-preview-dialog > div {
+      #image-preview-dialog > div,
+      #file-preview-dialog > div {
         height: 100%;
         max-height: 100%;
         border-radius: 0.75rem;
       }
 
-      #image-preview-toolbar {
+      #image-preview-toolbar,
+      #file-preview-toolbar {
         position: relative;
         z-index: 1;
         flex: none;
       }
 
-      #btn-image-preview-close {
+      #btn-image-preview-close,
+      #btn-file-preview-close {
         min-width: 2.5rem;
         min-height: 2.5rem;
       }
@@ -837,6 +842,7 @@
     html[data-theme="light"] #admin-dialog .text-white,
     html[data-theme="light"] #public-link-dialog .text-white,
     html[data-theme="light"] #image-preview-dialog .text-white,
+    html[data-theme="light"] #file-preview-dialog .text-white,
     html[data-theme="light"] #storage-dialog .text-white,
     html[data-theme="light"] #upload-panel .text-white,
     html[data-theme="light"] #download-panel .text-white,
@@ -865,6 +871,7 @@
     html[data-theme="light"] #admin-dialog > div,
     html[data-theme="light"] #public-link-dialog > div,
     html[data-theme="light"] #image-preview-dialog > div,
+    html[data-theme="light"] #file-preview-dialog > div,
     html[data-theme="light"] #storage-dialog > div {
       background-color: rgba(255, 255, 255, 0.92) !important;
       box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.2) !important;
@@ -899,6 +906,7 @@
       #admin-dialog > div,
       #public-link-dialog > div,
       #image-preview-dialog > div,
+      #file-preview-dialog > div,
       #storage-dialog > div,
       input,
       select {
@@ -1212,6 +1220,53 @@
     </div>
   </div>
 
+  <!-- 音频、视频、PDF 与文本预览 -->
+  <div id="file-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="file-preview-title"
+    class="fixed inset-0 z-[70] hidden items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xl">
+    <div
+      class="flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-900/95 shadow-2xl ring-1 ring-white/10">
+      <div id="file-preview-toolbar"
+        class="flex items-center justify-between border-b border-white/10 bg-white/5 px-4 py-3">
+        <div class="min-w-0">
+          <div id="file-preview-title" class="truncate text-sm font-semibold text-white"></div>
+          <div id="file-preview-meta" class="mt-0.5 text-[10px] text-slate-400"></div>
+        </div>
+        <div class="ml-4 flex shrink-0 items-center gap-2">
+          <button id="btn-file-preview-download"
+            class="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/10 hover:text-white transition-colors">
+            下载文件
+          </button>
+          <button id="btn-file-preview-close" title="关闭预览" aria-label="关闭预览"
+            class="flex h-7 w-7 items-center justify-center rounded-lg text-lg text-slate-400 hover:bg-white/10 hover:text-white transition-colors">
+            ×
+          </button>
+        </div>
+      </div>
+      <div class="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black/40 p-4">
+        <div id="file-preview-loading" class="text-center text-xs text-slate-400">
+          <div class="mx-auto mb-3 h-7 w-7 animate-spin rounded-full border-2 border-white/15 border-t-blue-400"></div>
+          正在加载预览…
+        </div>
+        <div id="file-preview-error" class="hidden max-w-md text-center">
+          <div class="mb-3 text-4xl">⚠️</div>
+          <div class="text-sm font-medium text-white">文件预览失败</div>
+          <div id="file-preview-error-message" class="mt-1 text-xs leading-relaxed text-slate-400"></div>
+        </div>
+        <video id="file-preview-video" controls playsinline preload="metadata"
+          class="hidden max-h-full max-w-full rounded-lg bg-black shadow-2xl"></video>
+        <div id="file-preview-audio-wrap"
+          class="hidden w-full max-w-2xl rounded-2xl border border-white/10 bg-white/5 p-8 text-center shadow-2xl">
+          <div class="mb-5 text-6xl">🎵</div>
+          <audio id="file-preview-audio" controls preload="metadata" class="w-full"></audio>
+        </div>
+        <iframe id="file-preview-document" title="文档预览" sandbox="allow-same-origin"
+          class="hidden h-full w-full rounded-lg border-0 bg-white shadow-2xl"></iframe>
+        <pre id="file-preview-text"
+          class="hidden h-full w-full overflow-auto whitespace-pre-wrap break-words rounded-lg border border-white/10 bg-slate-950/80 p-5 text-left font-mono text-xs leading-relaxed text-slate-200 select-text"></pre>
+      </div>
+    </div>
+  </div>
+
   <!-- macOS 风格删除确认对话框 -->
   <div id="delete-dialog"
     class="fixed inset-0 z-[60] hidden items-center justify-center bg-slate-950/70 p-4 backdrop-blur-md animate-fade-in">
@@ -1453,6 +1508,9 @@
     let previewNavigationPending = false;
     let previewNavigationRequestId = 0;
     let previewTouchStart = null;
+    let filePreviewFileId = null;
+    let filePreviewRequestId = 0;
+    let filePreviewAbortController = null;
     let pendingPublicLinkFile = null;
     let privateContentLinks = new Map();
     let privateContentObjectUrls = new Map();
@@ -1682,6 +1740,31 @@
         handleImagePreviewTouchEnd,
         { passive: true }
       );
+      document.getElementById('btn-file-preview-close').addEventListener(
+        'click',
+        closeFilePreview
+      );
+      document.getElementById('btn-file-preview-download').addEventListener(
+        'click',
+        downloadPreviewFile
+      );
+      document.getElementById('file-preview-dialog').addEventListener('click', event => {
+        if (event.target === event.currentTarget) closeFilePreview();
+      });
+      for (const id of ['file-preview-video', 'file-preview-audio']) {
+        document.getElementById(id).addEventListener(
+          'loadedmetadata',
+          handleMediaPreviewLoaded
+        );
+        document.getElementById(id).addEventListener(
+          'error',
+          handleMediaPreviewError
+        );
+      }
+      document.getElementById('file-preview-document').addEventListener(
+        'load',
+        handleDocumentPreviewLoaded
+      );
       document.getElementById('btn-folder-cancel').addEventListener('click', closeFolderDialog);
       document.getElementById('btn-folder-confirm').addEventListener('click', submitFolderDialog);
       document.getElementById('btn-delete-cancel').addEventListener('click', closeDeleteDialog);
@@ -1724,9 +1807,11 @@
       document.addEventListener('keydown', event => {
         const editing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
         if (event.key === 'Escape') {
-          if (previewFileId) closeImagePreview();
+          if (filePreviewFileId) closeFilePreview();
+          else if (previewFileId) closeImagePreview();
           else hideContextMenu();
         }
+        if (filePreviewFileId) return;
         if (previewFileId) {
           if (event.key === 'ArrowLeft') {
             event.preventDefault();
@@ -2462,7 +2547,7 @@
       ].includes(extension) || mimeType.startsWith('image/')) return 'image';
       if ([
         'mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'flv', 'wmv',
-        'mpeg', 'mpg', '3gp'
+        'mpeg', 'mpg', '3gp', 'ogv'
       ].includes(extension) || mimeType.startsWith('video/')) return 'video';
       if ([
         'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus',
@@ -2472,7 +2557,7 @@
         'zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst',
         'cab'
       ].includes(extension)) return 'archive';
-      if (extension === 'pdf') return 'pdf';
+      if (extension === 'pdf' || mimeType === 'application/pdf') return 'pdf';
       if ([
         'doc', 'docx', 'odt', 'rtf', 'pages'
       ].includes(extension)) return 'document';
@@ -3262,7 +3347,7 @@
       const selectedFiles = selection.filter(item => item.type === 'file');
       const selected = files.find(item => item.id === selectedFileId);
       const isFile = selected?.type === 'file';
-      const isImage = isSingleSelection && selected?.iconType === 'image';
+      const canPreview = isSingleSelection && isPreviewableFile(selected);
       menu.querySelector('[data-menu-action="open"]').classList.toggle(
         'hidden',
         !hasSelection || (!isSingleSelection && !selectedFiles.length)
@@ -3275,10 +3360,10 @@
       );
       menu.querySelector('[data-menu-action="download"]').classList.toggle(
         'hidden',
-        !isImage
+        !canPreview
       );
       menu.querySelector('[data-menu-label="open"]').innerText = isSingleSelection
-        ? isImage ? '预览' : isFile ? '下载' : '打开'
+        ? canPreview ? '预览' : isFile ? '下载' : '打开'
         : `下载所选文件（${selectedFiles.length}）`;
       menu.querySelector('[data-menu-label="delete"]').innerText =
         isSingleSelection
@@ -3471,16 +3556,16 @@
         showToast('密码保护的存储位置不支持复制公开链接', 'info');
         return;
       }
-      const isImage = file.iconType === 'image';
+      const canPreview = isPreviewableFile(file);
       const url = new URL(
-        publicContentUrl(file, isImage ? 'preview' : 'download'),
+        publicContentUrl(file, canPreview ? 'preview' : 'download'),
         window.location.origin
       ).href;
 
       try {
         await writeClipboardText(url);
-        setStatus(`已复制“${file.name}”的${isImage ? '预览' : '下载'}链接`);
-        showToast(`${isImage ? '预览' : '下载'}链接已复制`, 'success');
+        setStatus(`已复制“${file.name}”的${canPreview ? '预览' : '下载'}链接`);
+        showToast(`${canPreview ? '预览' : '下载'}链接已复制`, 'success');
       } catch (error) {
         showToast(`复制链接失败：${error.message}`, 'error');
       }
@@ -3564,6 +3649,10 @@
         await openImagePreview(file);
         return;
       }
+      if (isPreviewableFile(file)) {
+        await openFilePreview(file);
+        return;
+      }
       await downloadFileWithBrowser(file);
     }
 
@@ -3584,6 +3673,162 @@
       if (objectUrl) {
         setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       }
+    }
+
+    function filePreviewKind(file) {
+      if (!file || file.type !== 'file') return null;
+      if (file.iconType === 'image') return 'image';
+      if (file.iconType === 'audio') return 'audio';
+      if (file.iconType === 'video') return 'video';
+      if (file.iconType === 'pdf') return 'document';
+      if (['text', 'code', 'config'].includes(file.iconType)) return 'text';
+      const extension = getFileExtension(file);
+      if (file.iconType === 'spreadsheet' && ['csv', 'tsv'].includes(extension)) {
+        return 'text';
+      }
+      if (file.iconType === 'database' && extension === 'sql') return 'text';
+      return null;
+    }
+
+    function isPreviewableFile(file) {
+      return Boolean(filePreviewKind(file));
+    }
+
+    async function openFilePreview(file) {
+      const kind = filePreviewKind(file);
+      if (!kind || kind === 'image') return;
+
+      closeImagePreview();
+      const requestId = ++filePreviewRequestId;
+      filePreviewAbortController?.abort();
+      filePreviewAbortController = new AbortController();
+      filePreviewFileId = file.id;
+      resetFilePreviewContent();
+
+      const dialog = document.getElementById('file-preview-dialog');
+      document.getElementById('file-preview-title').innerText = file.name;
+      document.getElementById('file-preview-meta').innerText =
+        `${file.displayType} · ${file.displaySize}`;
+      document.getElementById('file-preview-loading').classList.remove('hidden');
+      document.getElementById('file-preview-error').classList.add('hidden');
+      dialog.classList.remove('hidden');
+      dialog.classList.add('flex');
+      requestAnimationFrame(() =>
+        document.getElementById('btn-file-preview-close').focus()
+      );
+
+      try {
+        if (kind === 'text') {
+          const maxTextPreviewSize = 5 * 1024 * 1024;
+          if (Number(file.size) > maxTextPreviewSize) {
+            throw new Error('文本文件超过 5 MB，请下载后查看。');
+          }
+          const response = await requireContentResponse(file, 'preview', {
+            signal: filePreviewAbortController.signal
+          });
+          const content = await response.text();
+          if (requestId !== filePreviewRequestId || filePreviewFileId !== file.id) return;
+          const text = document.getElementById('file-preview-text');
+          text.innerText = content;
+          text.classList.remove('hidden');
+          document.getElementById('file-preview-loading').classList.add('hidden');
+          return;
+        }
+
+        const previewUrl = isHiddenFile(file)
+          ? await privateContentObjectUrl(file, 'preview')
+          : publicContentUrl(file, 'preview');
+        if (requestId !== filePreviewRequestId || filePreviewFileId !== file.id) return;
+
+        if (kind === 'audio') {
+          const audio = document.getElementById('file-preview-audio');
+          audio.dataset.fileId = file.id;
+          audio.src = previewUrl;
+          audio.load();
+        } else if (kind === 'video') {
+          const video = document.getElementById('file-preview-video');
+          video.dataset.fileId = file.id;
+          video.src = previewUrl;
+          video.load();
+        } else {
+          const documentFrame = document.getElementById('file-preview-document');
+          documentFrame.dataset.fileId = file.id;
+          documentFrame.src = previewUrl;
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        if (requestId !== filePreviewRequestId || filePreviewFileId !== file.id) return;
+        showFilePreviewError(error.message || '文件无法加载。');
+      }
+    }
+
+    function resetFilePreviewContent() {
+      const video = document.getElementById('file-preview-video');
+      const audio = document.getElementById('file-preview-audio');
+      for (const media of [video, audio]) {
+        media.pause();
+        media.removeAttribute('src');
+        media.removeAttribute('data-file-id');
+        media.load();
+        media.classList.add('hidden');
+      }
+      document.getElementById('file-preview-audio-wrap').classList.add('hidden');
+
+      const documentFrame = document.getElementById('file-preview-document');
+      documentFrame.removeAttribute('data-file-id');
+      documentFrame.removeAttribute('src');
+      documentFrame.classList.add('hidden');
+
+      const text = document.getElementById('file-preview-text');
+      text.innerText = '';
+      text.classList.add('hidden');
+    }
+
+    function closeFilePreview() {
+      if (!filePreviewFileId) return;
+      filePreviewRequestId++;
+      filePreviewAbortController?.abort();
+      filePreviewAbortController = null;
+      filePreviewFileId = null;
+      const dialog = document.getElementById('file-preview-dialog');
+      dialog.classList.add('hidden');
+      dialog.classList.remove('flex');
+      resetFilePreviewContent();
+    }
+
+    function handleMediaPreviewLoaded(event) {
+      if (!filePreviewFileId || event.currentTarget.dataset.fileId !== filePreviewFileId) return;
+      document.getElementById('file-preview-loading').classList.add('hidden');
+      document.getElementById('file-preview-error').classList.add('hidden');
+      if (event.currentTarget.id === 'file-preview-audio') {
+        event.currentTarget.classList.remove('hidden');
+        document.getElementById('file-preview-audio-wrap').classList.remove('hidden');
+      } else {
+        event.currentTarget.classList.remove('hidden');
+      }
+    }
+
+    function handleMediaPreviewError(event) {
+      if (!filePreviewFileId || event.currentTarget.dataset.fileId !== filePreviewFileId) return;
+      showFilePreviewError('浏览器无法播放此媒体，可能是编码格式不受支持；可以下载后使用本地播放器打开。');
+    }
+
+    function handleDocumentPreviewLoaded(event) {
+      if (!filePreviewFileId || event.currentTarget.dataset.fileId !== filePreviewFileId) return;
+      document.getElementById('file-preview-loading').classList.add('hidden');
+      document.getElementById('file-preview-error').classList.add('hidden');
+      event.currentTarget.classList.remove('hidden');
+    }
+
+    function showFilePreviewError(message) {
+      document.getElementById('file-preview-loading').classList.add('hidden');
+      document.getElementById('file-preview-error-message').innerText = message;
+      document.getElementById('file-preview-error').classList.remove('hidden');
+    }
+
+    function downloadPreviewFile() {
+      const file = files.find(item => item.id === filePreviewFileId);
+      if (file) downloadFileWithBrowser(file);
     }
 
     function previewImages() {
